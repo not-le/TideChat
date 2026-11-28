@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">潮汐</string>
+    <string name="app_name_short">潮汐</string>
+    <string name="greeting">你好，让我们开始聊天吧</string>
+    <string name="input_hint">发消息或按住说话</string>
+    <string name="deep_think">深度思考</string>
+    <string name="smart_search">智能搜索</string>
+    <string name="send">发送</string>
+    <string name="stop">停止</string>
+    <string name="new_chat">开启新对话</string>
+    <string name="settings">设置</string>
+    <string name="search_chats">搜索对话内容...</string>
+    <string name="copy">复制</string>
+    <string name="copied">已复制</string>
+    <string name="regenerate">重新生成</string>
+    <string name="share">分享</string>
+    <string name="delete">删除</string>
+    <string name="rename">重命名</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确定</string>
+    <string name="save">保存</string>
+    <string name="thinking">深度思考中</string>
+    <string name="thought">已深度思考</string>
+    <string name="searching">正在搜索</string>
+    <string name="read_link">正在阅读网页</string>
+    <string name="sources">参考来源</string>
+    <string name="retry">重试</string>
+    <string name="empty_chat">开始新的对话</string>
+    <string name="welcome_sub">由 DeepSeek API 驱动 · 支持深度思考与联网搜索</string>
+</resources>

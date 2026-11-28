@@ -1,0 +1,37 @@
+# 构建产物
+build/
+out/
+*.apk
+*.apks
+*.aab
+*.dex
+*.class
+
+# 本机数据 / 导出导入文件（含个人对话，绝不入库）
+deepseek_data-*.zip
+*.zip
+*.tar
+*.tar.gz
+conversations*.json
+*.log
+
+# 签名
+*.jks
+keystore/*.keystore
+!keystore/debug.keystore
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地配置
+local.properties
+.env
+# 本地调试脚本（不进仓库）
+/tools/
+/build/
+

@@ -7,16 +7,32 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$Sdk = 'D:\visual studio\Share\Android\android-sdk'
-$Bt = Join-Path $Sdk 'build-tools\35.0.0'
+# 可以用环境变量覆盖，方便别人在自己机器上构建：
+#   $env:ANDROID_SDK_ROOT / $env:ANDROID_HOME、$env:JAVA_HOME
+$Sdk = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT }
+       elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME }
+       elseif (Test-Path 'D:\visual studio\Share\Android\android-sdk') { 'D:\visual studio\Share\Android\android-sdk' }
+       else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+$BtVersion = if ($env:ANDROID_BUILD_TOOLS) { $env:ANDROID_BUILD_TOOLS } else { '35.0.0' }
+$Bt = Join-Path $Sdk "build-tools\$BtVersion"
+if (-not (Test-Path $Bt)) {
+    $candidate = Get-ChildItem (Join-Path $Sdk 'build-tools') -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { [version]($_.Name -replace '[^0-9.]', '') } -ErrorAction SilentlyContinue |
+        Select-Object -Last 1
+    if ($candidate) { $Bt = $candidate.FullName }
+}
 $AndroidJar = Join-Path $Sdk 'platforms\android-35\android.jar'
-$Jdk = 'E:\personalApps\Java'
+$Jdk = if ($env:JAVA_HOME) { $env:JAVA_HOME }
+       elseif (Test-Path 'E:\personalApps\Java') { 'E:\personalApps\Java' }
+       else { '' }
 $Build = Join-Path $Root 'build'
 $OutDir = Join-Path $Root 'out'
 $Keystore = Join-Path $Root 'keystore\debug.keystore'
 $ApkUnsigned = Join-Path $Build 'app-unsigned.apk'
 $ApkAligned = Join-Path $Build 'app-aligned.apk'
 $ApkSigned = Join-Path $OutDir 'TideChat.apk'
+$Javac = if ($Jdk) { Join-Path $Jdk 'bin\javac.exe' } else { 'javac' }
+$Jar = if ($Jdk) { Join-Path $Jdk 'bin\jar.exe' } else { 'jar' }
 
 function Step($name) { Write-Host "`n==> $name" -ForegroundColor Cyan }
 function Fail($msg) { Write-Host "ERROR: $msg" -ForegroundColor Red; exit 1 }
@@ -62,11 +78,11 @@ if ($sources.Count -eq 0) { Fail 'no java sources' }
 $argfile = Join-Path $Build 'sources.txt'
 $lines = $sources | ForEach-Object { '"' + ($_ -replace '\\', '/') + '"' }
 [System.IO.File]::WriteAllLines($argfile, $lines, (New-Object System.Text.UTF8Encoding($false)))
-& "$Jdk\bin\javac.exe" -encoding UTF-8 --release 17 -nowarn -classpath $AndroidJar -d (Join-Path $Build 'classes') "@$argfile"
+& $Javac -encoding UTF-8 --release 17 -nowarn -classpath $AndroidJar -d (Join-Path $Build 'classes') "@$argfile"
 if ($LASTEXITCODE -ne 0) { Fail 'javac failed' }
 
 Step 'jar classes'
-& "$Jdk\bin\jar.exe" --create --file (Join-Path $Build 'classes.jar') -C (Join-Path $Build 'classes') .
+& $Jar --create --file (Join-Path $Build 'classes.jar') -C (Join-Path $Build 'classes') .
 if ($LASTEXITCODE -ne 0) { Fail 'jar failed' }
 
 Step 'd8'
@@ -74,7 +90,7 @@ Step 'd8'
 if ($LASTEXITCODE -ne 0) { Fail 'd8 failed' }
 
 Step 'package dex'
-& "$Jdk\bin\jar.exe" --update --file $ApkUnsigned -C (Join-Path $Build 'dex') classes.dex
+& $Jar --update --file $ApkUnsigned -C (Join-Path $Build 'dex') classes.dex
 if ($LASTEXITCODE -ne 0) { Fail 'packaging classes.dex failed' }
 
 Step 'zipalign'

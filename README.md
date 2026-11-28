@@ -151,10 +151,10 @@
 直接安装已构建的 APK：
 
 ```bash
-adb install -r out/DeepSeek-API.apk
+adb install -r out/TideChat.apk
 ```
 
-或把 `out/DeepSeek-API.apk` 传到手机点击安装（需要允许“安装未知来源应用”）。
+或把 `out/TideChat.apk` 传到手机点击安装（需要允许“安装未知来源应用”）。
 
 安装包信息：
 
@@ -168,7 +168,7 @@ adb install -r out/DeepSeek-API.apk
 SHA-256：
 
 ```text
-592CD955C8CC8E6678880159DB5976083FDF5C794ABF0BE8C9C3C74EA92B61B9
+3337C713A081888B19FA3D70301C6703A4639CCFAAF90909656F769C07553FB6
 ```
 
 ---
@@ -201,16 +201,19 @@ SHA-256：
   - `build-tools/35.0.0`
   - `platforms/android-35/android.jar`
 
-### 修改路径
+### 指定 SDK / JDK
 
-编辑 `build.ps1` 顶部：
+脚本会按这个顺序找工具链，找不到再改 `build.ps1` 顶部：
+
+1. 环境变量：`ANDROID_SDK_ROOT`（或 `ANDROID_HOME`）、`JAVA_HOME`
+2. 默认路径：`%LOCALAPPDATA%\Android\Sdk`、`D:\visual studio\Share\Android\android-sdk`（作者的机器）
 
 ```powershell
-$Sdk = 'D:\visual studio\Share\Android\android-sdk'
-$Jdk = 'E:\personalApps\Java'
+$env:ANDROID_SDK_ROOT = 'C:\Users\you\AppData\Local\Android\Sdk'
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 ```
 
-改为你机器上的实际路径。
+`build-tools` 默认用 `35.0.0`，可用 `ANDROID_BUILD_TOOLS` 覆盖，否则自动取最新版本。
 
 ### 构建
 
@@ -221,7 +224,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```text
-out/DeepSeek-API.apk
+out/TideChat.apk
 ```
 
 构建并安装到已连接设备：

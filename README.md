@@ -462,7 +462,7 @@ Key 无效、被禁用或没有对应模型权限。到开放平台检查 Key，
 
 - 许可证：[MIT](LICENSE)。
 - 作者：[@not-le](https://github.com/not-le)
-- 仓库：https://github.com/not-le/tidechat
+- 仓库：https://github.com/not-le/TideChat
 - 欢迎 issue / PR。代码是手写纯 Java，没有 Gradle 与第三方依赖，`build.ps1` 一条命令出包，读起来应该不算太费劲。
 
 ---

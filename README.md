@@ -24,7 +24,7 @@
 
 ## 关于代码来源（AI 辅助）
 
-本仓库代码主要由 AI 编程代理（DeepSeek Harness）在作者的设计、审阅与验收下生成和修改，作者负责需求拆解、方案决策与真机测试；README 和代码注释也可能是 AI 起草后人工调整的。请把它当作「人机协作产物」：主要功能都在真机上验证过，但不排除仍有粗糙之处，欢迎 issue 指出。详见 [NOTICE.md](NOTICE.md)。
+本仓库代码主要由 AI 编程代理（DeepSeek Harness）在作者的设计、审阅与验收下生成和修改，作者负责需求拆解、方案决策与真机测试。详见 [NOTICE.md](NOTICE.md)。
 
 ---
 
@@ -34,9 +34,11 @@
 
 ![平板双栏](screenshots/tablet-pane.png)
 
-| 本轮用量：三档 token、缓存命中率、估算费用 | 代码块与用量胶囊 |
-| --- | --- |
-| ![用量](screenshots/tablet-usage.png) | ![代码](screenshots/demo-code.png) |
+![公式、流程图、代码块与用量胶囊](screenshots/demo-code.png)
+
+本轮用量弹层：三档 token、缓存命中率与估算费用。
+
+![本轮用量](screenshots/usage-sheet.png)
 
 > 截图里的对话均为演示内容，不含真实账号数据。
 

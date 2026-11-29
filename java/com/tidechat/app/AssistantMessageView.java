@@ -29,6 +29,8 @@ public class AssistantMessageView extends LinearLayout {
     private final ThinkingView thinkingView;
     private final SearchPanelView searchPanel;
     private final MarkdownView markdown;
+    /** 正文末尾的「继续生成」按钮容器（回答被 max_tokens 截断时才显示）。 */
+    private final LinearLayout continueRow;
     private final LinearLayout errorCard;
     private final TextView errorText;
     private final TextView note;
@@ -45,6 +47,11 @@ public class AssistantMessageView extends LinearLayout {
     private String rendered = "";
     private String footerKey = "";
     private boolean footerBuilt;
+    /** 当前「继续生成」按钮对应的键（消息 id + 内容长度），用于避免每帧重建、重复叠加。 */
+    private String continueKey = "";
+    private boolean continueBuilt;
+    /** 单独注入的「继续生成」回调（优先级低于实现了 ContinueCallback 的 MessageActions）。 */
+    private ContinueCallback continueCallback;
 
     public AssistantMessageView(Context context, Palette palette, MessageActions actions, boolean showReasoning) {
         super(context);
@@ -106,6 +113,14 @@ public class AssistantMessageView extends LinearLayout {
         });
         addView(markdown, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        continueRow = new LinearLayout(c);
+        continueRow.setOrientation(HORIZONTAL);
+        continueRow.setGravity(Gravity.CENTER_VERTICAL);
+        LayoutParams crlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        crlp.topMargin = Ui.dp(c, 8);
+        addView(continueRow, crlp);
+        continueRow.setVisibility(GONE);
+
         errorCard = new LinearLayout(c);
         errorCard.setOrientation(HORIZONTAL);
         errorCard.setGravity(Gravity.CENTER_VERTICAL);
@@ -155,6 +170,31 @@ public class AssistantMessageView extends LinearLayout {
         actionRow.setVisibility(GONE);
     }
 
+    /**
+     * 「继续生成」按钮的回调扩展点。为不改动 MessageActions（避免破坏既有实现类），
+     * 这里单独定义接口，onContinue 用 Java 8 default 空实现，未接入时按钮点击安全无动作。
+     * 主代理两种接入方式任选：① 让传入的 MessageActions 实现本接口；
+     * ② 创建视图后调用 {@link #setContinueCallback(ContinueCallback)} 注入。
+     */
+    public interface ContinueCallback {
+        default void onContinue(Message m) {
+        }
+    }
+
+    /** 注入「继续生成」回调；未注入时按钮仍照常渲染，点击不做事。 */
+    public void setContinueCallback(ContinueCallback callback) {
+        this.continueCallback = callback;
+    }
+
+    /** 分发「继续生成」点击：优先用实现了本接口的 MessageActions，其次用单独注入的回调。 */
+    private void dispatchContinue(Message m) {
+        if (actions instanceof ContinueCallback) {
+            ((ContinueCallback) actions).onContinue(m);
+        } else if (continueCallback != null) {
+            continueCallback.onContinue(m);
+        }
+    }
+
     public Message message() {
         return message;
     }
@@ -202,13 +242,30 @@ public class AssistantMessageView extends LinearLayout {
 
         if (!streaming && "max_tokens".equals(m.stopReason) && !isError) {
             note.setVisibility(VISIBLE);
-            note.setText("回答达到长度上限，可点击“重新生成”继续。");
+            note.setText("回答达到长度上限，可点击“继续生成”继续。");
         } else if (!streaming && Message.STATUS_STOPPED.equals(m.status) && !isError) {
             note.setVisibility(VISIBLE);
             note.setText("已停止生成");
         } else {
             note.setVisibility(GONE);
         }
+
+        // 正文末尾的「继续生成」：仅当回答正常结束且 stop_reason 为 max_tokens（被截断）时显示；
+        // 流式过程中、错误态都不显示。continueKey 保证同一帧重复 render 时不重复叠加。
+        boolean showContinue = !streaming && Message.STATUS_DONE.equals(m.status)
+                && "max_tokens".equals(m.stopReason);
+        if (showContinue) {
+            String ckey = m.id + "|" + text.length();
+            if (!continueBuilt || !ckey.equals(continueKey)) {
+                buildContinueRow(m);
+                continueKey = ckey;
+                continueBuilt = true;
+            }
+        } else {
+            continueBuilt = false;
+            continueKey = "";
+        }
+        continueRow.setVisibility(showContinue ? VISIBLE : GONE);
 
         boolean stopped = Message.STATUS_STOPPED.equals(m.status);
         boolean showFooter = !streaming && (hasContent || isError || stopped);
@@ -325,6 +382,35 @@ public class AssistantMessageView extends LinearLayout {
             }
         }
         return false;
+    }
+
+    /**
+     * 构建轻量的「继续生成」胶囊按钮：左侧 PLUS 小图标 + 文字，圆角浅色底，
+     * 与底部图标操作栏区分；只在状态变化时重建一次，点击分发给 ContinueCallback。
+     */
+    private void buildContinueRow(Message m) {
+        continueRow.removeAllViews();
+        LinearLayout pill = new LinearLayout(c);
+        pill.setOrientation(HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setClickable(true);
+        pill.setFocusable(false);
+        pill.setBackground(Ui.rippleBg(c, p.accentSoft, 999, Ui.alpha(p.accent, 0.12f)));
+        pill.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
+
+        IconView icon = new IconView(c).glyph(IconView.Glyph.PLUS).color(p.accent).stroke(2.2f);
+        pill.addView(icon, new LinearLayout.LayoutParams(Ui.dp(c, 12), Ui.dp(c, 12)));
+
+        TextView label = Ui.text(c, "继续生成", 12.5f, p.accent, true);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT);
+        llp.leftMargin = Ui.dp(c, 5);
+        pill.addView(label, llp);
+
+        final Message target = m;
+        pill.setOnClickListener(v -> dispatchContinue(target));
+        continueRow.addView(pill, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT));
     }
 
     private void buildFooter(Message m) {

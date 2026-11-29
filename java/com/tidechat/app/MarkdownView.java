@@ -197,6 +197,9 @@ public class MarkdownView extends LinearLayout {
         if (l.equals("docx") || l.equals("xlsx") || l.equals("pptx") || l.equals("pdf")) {
             return addDocument(l, body);
         }
+        if (l.equals("html") || l.equals("htm") || l.equals("xhtml") || l.equals("web")) {
+            return addHtml(body);
+        }
         if (l.equals("flowchart") || l.equals("flow") || l.equals("diagram") || l.equals("mermaid")) {
             return addDiagram("flowchart", body);
         }
@@ -245,6 +248,22 @@ public class MarkdownView extends LinearLayout {
             return null;
         }
         return null;
+    }
+
+    /** 网页围栏：只认已经闭合的完整文档（流式过程中先按代码块显示，闭合后再换成卡片）。 */
+    private boolean addHtml(String body) {
+        String raw = body == null ? "" : body.trim();
+        if (raw.isEmpty()) return false;
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (!lower.contains("</html>") && !lower.contains("</body>")) return false;
+        HtmlPreviewView view = new HtmlPreviewView(context, p);
+        view.render(raw);
+        if (!view.isValid()) return false;
+        LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(context, 10);
+        lp.bottomMargin = Ui.dp(context, 4);
+        addView(view, lp);
+        return true;
     }
 
     private void addMathBlock(String latex) {

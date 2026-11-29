@@ -43,6 +43,9 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     private static final int REQ_SETTINGS = 43;
     private static final int REQ_PHOTO = 44;
     private static final int REQ_GALLERY = 45;
+    private static final int REQ_EXPORT_CONV = 46;
+    private static final int REQ_RECORD_AUDIO = 47;
+    private static final int REQ_NOTIFY = 48;
 
     private Prefs prefs;
     private Store store;
@@ -67,6 +70,9 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     private FrameLayout chatArea;
     private ScrollView chatScroll;
     private LinearLayout messagesBox;
+    private ChatFindBar findBar;
+    private IconButton scrollDownButton;
+    private final List<Message> findHits = new ArrayList<>();
     private WelcomeView welcome;
     private ComposerView composer;
     private DrawerPanel drawer;
@@ -76,6 +82,13 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     private ImageView attachThumb;
 
     private Conversation current;
+    private Conversation pendingExport;
+    private VoiceRecorder voiceRecorder;
+    private boolean voiceRecording;
+    private boolean voicePendingStart;
+    /** 正在后台生成回答的会话：切换会话、离开应用都不会打断它。 */
+    private Conversation streamConversation;
+    private boolean appVisible = true;
     private final Map<String, View> messageViews = new HashMap<>();
     private boolean autoScroll = true;
     private boolean streaming;
@@ -113,6 +126,27 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
                 }
             }
         }
+        handleOpenIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOpenIntent(intent);
+    }
+
+    /** 点通知回到对应会话。 */
+    private void handleOpenIntent(Intent intent) {
+        if (intent == null) return;
+        String openId = intent.getStringExtra("open_id");
+        if (TextUtils.isEmpty(openId)) return;
+        intent.removeExtra("open_id");
+        Conversation c = store.get(openId);
+        if (c != null) {
+            openConversation(c);
+            Notifier.cancel(this);
+        }
     }
 
     private void buildUi() {
@@ -132,6 +166,25 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
 
         content.addView(buildTopBar(), new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
 
+        findBar = new ChatFindBar(this, p);
+        findBar.setListener(new ChatFindBar.Listener() {
+            @Override
+            public void onClose() {
+                findHits.clear();
+            }
+
+            @Override
+            public void onJump(int index) {
+                jumpToFindHit(index);
+            }
+
+            @Override
+            public void onQueryChanged(String q) {
+                searchInConversation(q);
+            }
+        });
+        content.addView(findBar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0));
+
         chatArea = new FrameLayout(this);
         content.addView(chatArea, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -147,6 +200,18 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         mbLp.gravity = Gravity.CENTER_HORIZONTAL;
         chatScroll.addView(messagesBox, mbLp);
         chatArea.addView(chatScroll, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        // 往上翻看历史时出现的「回到底部」浮动按钮
+        scrollDownButton = new IconButton(this, IconView.Glyph.CHEVRON_DOWN, 40, p.text);
+        scrollDownButton.setIconSize(20);
+        scrollDownButton.setBackground(Ui.rippleBg(this, Ui.blend(p.bg, p.surface, 0.85f), 999, Ui.alpha(p.text, 0.08f)));
+        scrollDownButton.setVisibility(View.GONE);
+        scrollDownButton.setOnClickListener(v -> scrollToBottom(true));
+        FrameLayout.LayoutParams sdLp = new FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+        sdLp.gravity = Gravity.END | Gravity.BOTTOM;
+        sdLp.rightMargin = Ui.dp(this, 18);
+        sdLp.bottomMargin = Ui.dp(this, 14);
+        chatArea.addView(scrollDownButton, sdLp);
         chatScroll.setVisibility(View.GONE);
 
         welcome = new WelcomeView(this, p);
@@ -230,6 +295,21 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
             public void onHeightChanged() {
                 if (autoScroll) scrollToBottom(false);
             }
+
+            @Override
+            public void onVoiceStart() {
+                startVoiceRecording();
+            }
+
+            @Override
+            public void onVoiceEnd() {
+                stopVoiceRecording(false);
+            }
+
+            @Override
+            public void onVoiceCancel() {
+                stopVoiceRecording(true);
+            }
         });
         composer.setThinking(prefs.thinking());
         composer.setSearch(prefs.search());
@@ -262,6 +342,9 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
             if (child == null) return;
             int distance = child.getBottom() - (scrollY + chatScroll.getHeight());
             autoScroll = distance < Ui.dp(this, 90);
+            if (scrollDownButton != null) {
+                scrollDownButton.setVisibility(autoScroll ? View.GONE : View.VISIBLE);
+            }
         });
 
         setContentView(root);
@@ -293,6 +376,21 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
             if (!isTwoPane()) openDrawer();
         });
         bar.addView(topTitle, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+
+        IconButton find = new IconButton(this, IconView.Glyph.SEARCH, 44, p.text);
+        find.setIconSize(20);
+        find.setOnClickListener(v -> {
+            if (current == null) {
+                Ui.toast(this, "先打开一个对话再查找");
+                return;
+            }
+            if (findBar.isOpen()) {
+                findBar.hide();
+            } else {
+                findBar.show();
+            }
+        });
+        bar.addView(find);
 
         IconButton add = new IconButton(this, IconView.Glyph.PLUS_CIRCLE, 44, p.text);
         add.setIconSize(22);
@@ -441,11 +539,19 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         streaming = true;
         autoScroll = true;
         composer.setStreaming(true);
+        streamConversation = current;
+        ensureNotificationPermission();
         String name = pendingAttachmentName;
         String attachment = pendingAttachmentText;
         String imagePath = pendingImage == null ? "" : pendingImage.getAbsolutePath();
+        String quote = composer.getQuote();
+        if (!TextUtils.isEmpty(quote)) {
+            String shortQuote = quote.length() > 600 ? quote.substring(0, 600) + "…" : quote;
+            text = "> " + shortQuote.replace("\n", "\n> ") + "\n\n" + (text == null ? "" : text);
+        }
         clearAttachment(false);
         composer.clear();
+        composer.clearQuote();
         Ui.hideKeyboard(composer.editText());
         engine.send(current, text, name, attachment, imagePath, this);
     }
@@ -454,6 +560,136 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         if (!streaming) return;
         engine.stop();
         composer.setStreaming(false);
+    }
+
+    // ------------------------------------------------------------------
+    // 语音输入：输入框为空时按住右侧话筒说话，松手走 DeepSeek 官方 ASR 接口转写
+    // ------------------------------------------------------------------
+
+    private void startVoiceRecording() {
+        if (voiceRecorder == null) buildVoiceRecorder();
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            voicePendingStart = true;
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+            return;
+        }
+        beginVoiceRecording();
+    }
+
+    private void beginVoiceRecording() {
+        if (voiceRecorder == null || voiceRecording) return;
+        // 权限弹窗期间用户可能已经松手：这时候不要再开始录音
+        if (composer != null && !composer.isVoicePressing()) return;
+        Ui.hideKeyboard(composer.editText());
+        voiceRecorder.start();
+    }
+
+    private void buildVoiceRecorder() {
+        voiceRecorder = new VoiceRecorder(this);
+        voiceRecorder.setCallback(new VoiceRecorder.Callback() {
+            @Override
+            public void onStarted() {
+                voiceRecording = true;
+                if (composer != null) composer.setRecording(true);
+            }
+
+            @Override
+            public void onFinished(File wav, int durationMs) {
+                voiceRecording = false;
+                if (composer != null) composer.setRecording(false);
+                if (wav == null || !wav.isFile() || wav.length() <= 44) {
+                    if (wav != null) wav.delete();
+                    Ui.toast(MainActivity.this, "没有录到声音，请再试一次");
+                    return;
+                }
+                if (durationMs < 500) {
+                    wav.delete();
+                    Ui.toast(MainActivity.this, "说话时间太短");
+                    return;
+                }
+                transcribeVoice(wav);
+            }
+
+            @Override
+            public void onError(String message) {
+                voiceRecording = false;
+                if (composer != null) composer.setRecording(false);
+                Ui.toast(MainActivity.this, message == null ? "录音失败" : message);
+            }
+
+            @Override
+            public void onCancelled() {
+                voiceRecording = false;
+                if (composer != null) composer.setRecording(false);
+            }
+        });
+    }
+
+    private void stopVoiceRecording(boolean cancel) {
+        if (voiceRecorder == null) return;
+        if (!voiceRecording) {
+            // 还没真正开始录（例如权限弹窗还没回来）就松手：直接收尾
+            if (cancel) voiceRecorder.cancel();
+            return;
+        }
+        if (cancel) voiceRecorder.cancel();
+        else voiceRecorder.stop();
+    }
+
+    private void transcribeVoice(File wav) {
+        String key = prefs.apiKey();
+        if (TextUtils.isEmpty(key)) {
+            //noinspection ResultOfMethodCallIgnored
+            wav.delete();
+            Ui.toast(this, "请先在设置里填写 API Key");
+            return;
+        }
+        if (composer != null) composer.setVoiceBusy(true);
+        AsrClient.transcribe(this, prefs.baseUrl(), key, wav, new AsrClient.Callback() {
+            @Override
+            public void onResult(String text, int durationMs) {
+                //noinspection ResultOfMethodCallIgnored
+                wav.delete();
+                if (composer != null) composer.setVoiceBusy(false);
+                if (TextUtils.isEmpty(text) || text.trim().isEmpty()) {
+                    Ui.toast(MainActivity.this, "没听清，请再说一次");
+                    return;
+                }
+                if (composer != null) composer.appendDictation(text);
+            }
+
+            @Override
+            public void onError(String message) {
+                //noinspection ResultOfMethodCallIgnored
+                wav.delete();
+                if (composer != null) composer.setVoiceBusy(false);
+                Ui.toast(MainActivity.this, message == null ? "语音识别失败" : message);
+            }
+        });
+    }
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIFY);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_RECORD_AUDIO) return;
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean pending = voicePendingStart;
+        voicePendingStart = false;
+        if (granted) {
+            if (pending) beginVoiceRecording();
+        } else {
+            Ui.toast(this, "需要麦克风权限才能语音输入");
+        }
     }
 
     private void regenerate(Message ignored) {
@@ -474,13 +710,18 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         streaming = true;
         autoScroll = true;
         composer.setStreaming(true);
+        streamConversation = current;
+        ensureNotificationPermission();
         engine.regenerate(current, this);
     }
 
     private void newChat() {
-        if (streaming) engine.stop();
-        streaming = false;
-        composer.setStreaming(false);
+        // 后台还在生成时新建对话：不停生成，只是切到空白页
+        streaming = engine != null && engine.isStreaming();
+        if (findBar != null) findBar.hide();
+        findHits.clear();
+        if (composer != null) composer.clearQuote();
+        composer.setStreaming(streaming);
         current = null;
         messageViews.clear();
         messagesBox.removeAllViews();
@@ -501,17 +742,22 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
 
     private void openConversation(Conversation c) {
         if (c == null) return;
-        if (streaming) engine.stop();
-        streaming = false;
-        composer.setStreaming(false);
+        // 切换会话不打断正在进行的生成：它继续在后台跑，回到该会话时接着显示流式内容
+        boolean live = engine != null && engine.isStreaming()
+                && streamConversation != null && streamConversation.id.equals(c.id);
+        streaming = live || (engine != null && engine.isStreaming());
+        if (findBar != null) findBar.hide();
+        findHits.clear();
+        composer.setStreaming(streaming);
         current = c;
         messageViews.clear();
         messagesBox.removeAllViews();
         for (Message m : c.messages) {
-            if (Message.STATUS_STREAMING.equals(m.status)) {
+            boolean msgStreaming = live && Message.STATUS_STREAMING.equals(m.status);
+            if (!msgStreaming && Message.STATUS_STREAMING.equals(m.status)) {
                 m.status = Message.STATUS_STOPPED;
             }
-            addMessageView(m, false);
+            addMessageView(m, msgStreaming);
         }
         if (c.messages.isEmpty()) {
             chatScroll.setVisibility(View.GONE);
@@ -542,6 +788,12 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
             view = user;
         } else {
             AssistantMessageView assistant = new AssistantMessageView(this, p, messageActions, prefs.showReasoning());
+            assistant.setContinueCallback(new AssistantMessageView.ContinueCallback() {
+                @Override
+                public void onContinue(Message message) {
+                    sendMessage("请从上次中断的地方继续，不要重复已经写过的内容。");
+                }
+            });
             assistant.render(m, streamingNow);
             view = assistant;
         }
@@ -558,8 +810,9 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
 
     @Override
     public void onStarted(Conversation conversation, Message user, Message assistant) {
+        streamConversation = conversation;
         if (current == null) current = conversation;
-        if (!current.id.equals(conversation.id)) return;
+        if (!current.id.equals(conversation.id)) return; // 用户在另一个会话里看：继续后台生成
         if (!messageViews.containsKey(user.id)) {
             addMessageView(user, false);
         }
@@ -571,35 +824,50 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     @Override
     public void onUpdate(Message assistant) {
         if (!owns(assistant)) return;
+        // 只有正在看这条生成的会话时才刷新界面，切走了就让它继续在后台跑
+        if (current == null || streamConversation == null || !current.id.equals(streamConversation.id)) return;
         updateAssistantView(assistant, true);
         if (autoScroll) scrollToBottom(false);
     }
 
     @Override
     public void onFinished(Message assistant) {
-        if (!owns(assistant)) return;
+        Conversation done = streamConversation;
+        streamConversation = null;
         streaming = false;
         composer.setStreaming(false);
-        updateAssistantView(assistant, false);
-        updateTitle();
+        boolean viewing = current != null && done != null && current.id.equals(done.id);
+        if (viewing) {
+            updateAssistantView(assistant, false);
+            updateTitle();
+            if (autoScroll) scrollToBottom(false);
+        }
         refreshDrawer();
         updateSessionStats();
-        if (autoScroll) scrollToBottom(false);
+        if (!appVisible && done != null) {
+            Notifier.notifyDone(this, done, assistant, null);
+        }
     }
 
     @Override
     public void onError(Message assistant, ApiException error) {
-        if (!owns(assistant)) return;
+        Conversation failed = streamConversation;
+        streamConversation = null;
         streaming = false;
         composer.setStreaming(false);
-        updateAssistantView(assistant, false);
-        updateTitle();
+        boolean viewing = current != null && failed != null && current.id.equals(failed.id);
+        if (viewing) {
+            updateAssistantView(assistant, false);
+            updateTitle();
+            updateSessionStats();
+        }
         refreshDrawer();
-        updateSessionStats();
-        if (error != null && error.isAuth()) {
-            ui.postDelayed(() -> {
-                if (owns(assistant)) showApiKeyDialog();
-            }, 300);
+        if (!appVisible && failed != null) {
+            String msg = error == null ? "网络异常" : error.friendly();
+            Notifier.notifyDone(this, failed, assistant, msg);
+        }
+        if (error != null && error.isAuth() && (viewing || !appVisible)) {
+            ui.postDelayed(() -> showApiKeyDialog(), 300);
         }
     }
 
@@ -612,8 +880,10 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     }
 
     private boolean owns(Message m) {
-        if (current == null || m == null) return false;
-        for (Message x : current.messages) {
+        if (m == null) return false;
+        Conversation target = streamConversation != null ? streamConversation : current;
+        if (target == null) return false;
+        for (Message x : target.messages) {
             if (x.id.equals(m.id)) return true;
         }
         return false;
@@ -651,6 +921,13 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         }
 
         @Override
+        public void onQuote(Message m) {
+            String quoted = m.content == null ? "" : m.content;
+            composer.setQuote(quoted);
+            composer.focus();
+        }
+
+        @Override
         public void onLike(Message m, boolean up) {
             Ui.toast(MainActivity.this, "感谢你的反馈");
         }
@@ -673,6 +950,7 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         public void onMore(Message m) {
             List<Sheets.Action> actions = new ArrayList<>();
             actions.add(new Sheets.Action(IconView.Glyph.COPY, "复制", null, false, () -> onCopy(m)));
+            actions.add(MessageActions.quoteAction(m, this));
             actions.add(new Sheets.Action(IconView.Glyph.REFRESH, "重新生成", null, false, () -> regenerate(m)));
             actions.add(new Sheets.Action(IconView.Glyph.SPEAKER, "朗读", null, false, () -> speak(m.content)));
             actions.add(new Sheets.Action(IconView.Glyph.SHARE, "分享", null, false, () -> onShare(m)));
@@ -705,6 +983,7 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         public void onUserLongPress(Message m, View anchor) {
             List<Sheets.Action> actions = new ArrayList<>();
             actions.add(new Sheets.Action(IconView.Glyph.COPY, "复制", null, false, () -> onCopy(m)));
+            actions.add(MessageActions.quoteAction(m, this));
             actions.add(new Sheets.Action(IconView.Glyph.EDIT, "填入输入框", null, false, () -> {
                 composer.setText(m.content);
                 composer.focus();
@@ -729,7 +1008,13 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     }
 
     private void showConversationOptions(Conversation c) {
+        boolean pinned = c.pinned;
         List<Sheets.Action> actions = new ArrayList<>();
+        actions.add(new Sheets.Action(IconView.Glyph.PIN, pinned ? "取消置顶" : "置顶对话", null, false, () -> {
+            store.setPinned(c.id, !pinned);
+            refreshDrawer();
+            Ui.toast(this, pinned ? "已取消置顶" : "已置顶");
+        }));
         actions.add(new Sheets.Action(IconView.Glyph.EDIT, "重命名", null, false, () ->
                 Sheets.input(this, p, "重命名对话", "输入新的标题", c.title, false, false, value -> {
                     if (!TextUtils.isEmpty(value.trim())) {
@@ -738,8 +1023,55 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
                         refreshDrawer();
                     }
                 })));
+        actions.add(new Sheets.Action(IconView.Glyph.DOWNLOAD, "导出为 Markdown", null, false,
+                () -> exportConversation(c)));
         actions.add(new Sheets.Action(IconView.Glyph.TRASH, "删除对话", null, true, () -> deleteConversation(c)));
         Sheets.showActions(this, p, actions);
+    }
+
+    /** 把单个会话导出成 Markdown 文件（走系统另存为）。 */
+    private void exportConversation(Conversation c) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/markdown");
+        String safe = c.title == null ? "conversation" : c.title.replaceAll("[\\\\/:*?\"<>|]", "_");
+        intent.putExtra(Intent.EXTRA_TITLE, safe + ".md");
+        pendingExport = c;
+        try {
+            startActivityForResult(intent, REQ_EXPORT_CONV);
+        } catch (Exception e) {
+            Ui.toast(this, "无法打开文件选择器");
+        }
+    }
+
+    /** 在当前会话里按关键词遍历消息，收集命中消息并回填给查找条。 */
+    private void searchInConversation(String q) {
+        findHits.clear();
+        if (current == null || q == null || q.trim().isEmpty()) {
+            if (findBar != null) findBar.setMatches(0);
+            return;
+        }
+        String needle = q.trim().toLowerCase(java.util.Locale.ROOT);
+        for (Message m : current.messages) {
+            StringBuilder sb = new StringBuilder();
+            if (m.content != null) sb.append(m.content);
+            if (m.attachmentText != null && !m.attachmentText.isEmpty()) {
+                sb.append('\n').append(m.attachmentText);
+            }
+            if (sb.length() > 0 && sb.toString().toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                findHits.add(m);
+            }
+        }
+        findBar.setMatches(findHits.size());
+        if (!findHits.isEmpty()) jumpToFindHit(0);
+    }
+
+    private void jumpToFindHit(int index) {
+        if (index < 0 || index >= findHits.size()) return;
+        View v = messageViews.get(findHits.get(index).id);
+        if (v == null) return;
+        int y = v.getTop() + messagesBox.getTop();
+        chatScroll.smoothScrollTo(0, Math.max(0, y - Ui.dp(this, 72)));
     }
 
     private void deleteConversation(Conversation c) {
@@ -906,6 +1238,20 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
         } else if (requestCode == REQ_GALLERY && resultCode == Activity.RESULT_OK && data != null) {
             Uri uri = data.getData();
             if (uri != null) importImageAsync(uri, null);
+        } else if (requestCode == REQ_EXPORT_CONV && resultCode == Activity.RESULT_OK && data != null) {
+            Conversation target = pendingExport;
+            pendingExport = null;
+            Uri uri = data.getData();
+            if (target != null && uri != null) {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null) {
+                        out.write(target.asMarkdown().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        Ui.toast(this, "已导出「" + target.title + "」");
+                    }
+                } catch (Exception e) {
+                    Ui.toast(this, "导出失败：" + e.getMessage());
+                }
+            }
         }
     }
 
@@ -1010,6 +1356,7 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        appVisible = true;
         if (prefs == null) return;
         if (prefs.themeMode() != appliedTheme || prefs.fontLevel() != appliedFont) {
             recreate();
@@ -1169,13 +1516,24 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        appVisible = false;
+    }
+
+    @Override
     protected void onDestroy() {
         if (tts != null) {
             tts.stop();
             tts.shutdown();
             tts = null;
         }
-        if (engine != null && engine.isStreaming()) engine.stop();
+        if (voiceRecorder != null) {
+            voiceRecorder.cancel();
+            voiceRecorder = null;
+        }
+        // 只有真正退出（不是配置变化重建）才停掉后台生成
+        if (isFinishing() && engine != null && engine.isStreaming()) engine.stop();
         store.writeNow();
         super.onDestroy();
     }

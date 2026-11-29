@@ -67,7 +67,7 @@ if ($DebugBuild) { $debugFlag = @('--debug-mode') }
     -R (Join-Path $Build 'res.zip') `
     --java (Join-Path $Build 'gen') `
     --auto-add-overlay --min-sdk-version 26 --target-sdk-version 35 `
-    --version-code 8 --version-name 1.6.0 @debugFlag
+    --version-code 2 --version-name 2.1.0 @debugFlag
 if ($LASTEXITCODE -ne 0) { Fail 'aapt2 link failed' }
 
 Step 'javac'

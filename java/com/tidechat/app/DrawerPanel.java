@@ -2,8 +2,12 @@ package com.tidechat.app;
 
 import android.content.Context;
 import android.text.Editable;
+import android.text.Spannable;
+import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,7 +20,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Slide-in conversation drawer, styled after the official app. */
 public class DrawerPanel extends FrameLayout {
@@ -278,6 +284,7 @@ public class DrawerPanel extends FrameLayout {
         list.removeAllViews();
         String query = search.getText().toString().trim().toLowerCase();
         List<Conversation> filtered = new ArrayList<>();
+        Map<String, String> snippets = new LinkedHashMap<>();
         for (Conversation conv : data) {
             if (query.isEmpty()) {
                 filtered.add(conv);
@@ -285,36 +292,68 @@ public class DrawerPanel extends FrameLayout {
             }
             boolean match = conv.title != null && conv.title.toLowerCase().contains(query);
             if (!match) {
-                for (Message m : conv.messages) {
-                    if (m.content != null && m.content.toLowerCase().contains(query)) {
-                        match = true;
-                        break;
-                    }
+                String hit = findSnippet(conv, query);
+                if (hit != null) {
+                    match = true;
+                    snippets.put(conv.id, hit);
                 }
             }
             if (match) filtered.add(conv);
         }
         empty.setVisibility(filtered.isEmpty() ? VISIBLE : GONE);
+        if (filtered.isEmpty()) {
+            empty.setText(query.isEmpty() ? "还没有对话" : "没有找到匹配的对话");
+        }
         String lastGroup = null;
         for (Conversation conv : filtered) {
-            String group = Store.groupLabel(conv.updatedAt);
+            String group = conv.pinned ? "置顶" : Store.groupLabel(conv.updatedAt);
             if (!group.equals(lastGroup)) {
                 TextView header = Ui.text(c, group, 12, p.text3, false);
                 header.setPadding(Ui.dp(c, 8), Ui.dp(c, 14), Ui.dp(c, 8), Ui.dp(c, 6));
                 list.addView(header);
                 lastGroup = group;
             }
-            LinearLayout row = new LinearLayout(c);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
-            row.setMinimumHeight(Ui.dp(c, 44));
             boolean selected = conv.id.equals(currentId);
+            LinearLayout row = new LinearLayout(c);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
             row.setBackground(Ui.rippleBg(c, selected ? p.accentSoft : 0x00000000, 10, Ui.alpha(p.accent, 0.08f)));
+
+            LinearLayout topLine = new LinearLayout(c);
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+            topLine.setMinimumHeight(Ui.dp(c, 32));
+
             TextView title = Ui.text(c, conv.title, 15, selected ? p.accent : p.text, selected);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            topLine.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+
+            if (conv.pinned) {
+                IconView pin = new IconView(c).glyph(IconView.Glyph.PIN).color(p.accent);
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ui.dp(c, 14), Ui.dp(c, 14));
+                plp.leftMargin = Ui.dp(c, 6);
+                topLine.addView(pin, plp);
+            }
+            row.addView(topLine, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            String snippet = snippets.get(conv.id);
+            if (snippet != null && !snippet.isEmpty()) {
+                TextView hit = Ui.label(c, "", 12, p.text3);
+                hit.setText(highlight(snippet, query));
+                hit.setSingleLine(true);
+                hit.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = Ui.dp(c, 2);
+                row.addView(hit, hlp);
+            } else if (query.isEmpty() && conv.messages != null && !conv.messages.isEmpty()) {
+                TextView meta = Ui.label(c, conv.messages.size() + " 条消息", 11, p.text3);
+                meta.setSingleLine(true);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = Ui.dp(c, 1);
+                row.addView(meta, hlp);
+            }
+
             row.setOnClickListener(v -> {
                 close();
                 if (listener != null) listener.onOpen(conv);
@@ -325,6 +364,35 @@ public class DrawerPanel extends FrameLayout {
             });
             list.addView(row, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }
+    }
+
+    /** 把片段里命中的关键词加粗（大小写不敏感，命中多处以第一处为准）。 */
+    private CharSequence highlight(String snippet, String query) {
+        if (query == null || query.isEmpty()) return snippet;
+        String lower = snippet.toLowerCase(java.util.Locale.ROOT);
+        int idx = lower.indexOf(query);
+        if (idx < 0) return snippet;
+        SpannableString sp = new SpannableString(snippet);
+        sp.setSpan(new StyleSpan(Typeface.BOLD), idx, Math.min(snippet.length(), idx + query.length()),
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sp;
+    }
+
+    /** 返回会话里第一条命中关键词的消息片段（前后各取一段，最多 60 字），没有命中返回 null。 */
+    private String findSnippet(Conversation conv, String query) {
+        if (conv.messages == null) return null;
+        for (Message m : conv.messages) {
+            if (m.content == null) continue;
+            int idx = m.content.toLowerCase().indexOf(query);
+            if (idx < 0) continue;
+            int start = Math.max(0, idx - 18);
+            int end = Math.min(m.content.length(), idx + query.length() + 40);
+            String s = m.content.substring(start, end).replace('\n', ' ').trim();
+            if (start > 0) s = "…" + s;
+            if (end < m.content.length()) s = s + "…";
+            return s;
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------

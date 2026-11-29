@@ -20,6 +20,8 @@ public class Conversation {
     public boolean titleCustom = false;
     /** 0 = normal; otherwise the epoch millis when it was moved to the recycle bin. */
     public long deletedAt;
+    /** 置顶的会话在列表里固定排在最前面（「置顶」分组）。 */
+    public boolean pinned;
     public List<Message> messages = new ArrayList<>();
 
     public boolean hasTitle() {
@@ -38,6 +40,7 @@ public class Conversation {
             o.put("search", search);
             o.put("titleCustom", titleCustom);
             o.put("deletedAt", deletedAt);
+            o.put("pinned", pinned);
             o.put("messages", Message.listToJson(messages));
         } catch (JSONException ignored) {}
         return o;
@@ -54,6 +57,7 @@ public class Conversation {
         c.search = o.optBoolean("search", false);
         c.titleCustom = o.optBoolean("titleCustom", false);
         c.deletedAt = o.optLong("deletedAt", 0L);
+        c.pinned = o.optBoolean("pinned", false);
         c.messages = Message.listFromJson(o.optJSONArray("messages"));
         return c;
     }

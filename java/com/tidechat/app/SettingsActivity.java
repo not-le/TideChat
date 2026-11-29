@@ -150,7 +150,10 @@ public class SettingsActivity extends BaseActivity {
 
         addSection("数据");
         LinearLayout data = card();
-        data.addView(row(IconView.Glyph.FILE, "导入对话", "从 DeepSeek 导出的 JSON / Markdown 文件",
+        data.addView(row(IconView.Glyph.CLOCK, "用量统计", "累计 tokens、费用与缓存命中率", null,
+                () -> startActivity(new Intent(this, UsageStatsActivity.class)), true));
+        divider(data);
+        data.addView(row(IconView.Glyph.FILE, "导入对话", "从 DeepSeek 导出的 JSON / Markdown / ZIP",
                 null, this::pickImportFile, true));
         divider(data);
         trashValue = valueText(trashSummary());
@@ -166,7 +169,7 @@ public class SettingsActivity extends BaseActivity {
 
         addSection("关于");
         LinearLayout about = card();
-        about.addView(row(IconView.Glyph.INFO, "版本", null, valueText("2.0.0 (1)"), null, false));
+        about.addView(row(IconView.Glyph.INFO, "版本", null, valueText("2.1.0 (2)"), null, false));
         divider(about);
         about.addView(row(IconView.Glyph.BOOK, "使用说明", null, null, this::showHelp, true));
         divider(about);

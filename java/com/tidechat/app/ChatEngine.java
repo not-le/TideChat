@@ -431,7 +431,13 @@ public class ChatEngine {
                 + "· 文档：用户要 Word/Excel/PPT/PDF 时，先用两三句话说明结构，再输出一个文档围栏块：围栏语言标记写 docx、xlsx、pptx 或 pdf（**不要写 json**），内容是 JSON：\n"
                 + "  {\"title\":\"标题\",\"subtitle\":\"可选\",\"sections\":[{\"heading\":\"一、目标\"},{\"text\":\"正文，可用 **粗体**\"},{\"bullets\":[\"要点\"],\"numbers\":[\"步骤\"],{\"table\":{\"header\":[\"列1\",\"列2\"],\"rows\":[[\"a\",\"1\"]]}},{\"pagebreak\":true}]}\n"
                 + "  规模要小：sections ≤ 20 个，表格 rows ≤ 20、列 ≤ 6；先在聊天里给出要点，详细内容放进文档块。\n"
-                + "  CSV / Markdown / TXT 文件直接用普通代码块（```csv / ```md / ```txt），用户可一键保存。\n";
+                + "  CSV / Markdown / TXT 文件直接用普通代码块（```csv / ```md / ```txt），用户可一键保存。\n"
+                + "· 网页：用户要「网页 / 页子 / H5 / landing page / 小工具页面」时，输出一个 ```html 围栏块，块内是**单文件、可直接运行**的完整 HTML：\n"
+                + "  - 必须包含 <!DOCTYPE html>、<head>（含 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">）和 <body>；\n"
+                + "  - 样式和脚本全部内联（<style> / <script>），不依赖本地文件；如需外部资源只用 CDN 且要能在离线时优雅降级；\n"
+                + "  - 响应式、适配手机与平板，深色模式下不要出现大白底刺眼（可用 prefers-color-scheme 或跟随系统）；\n"
+                + "  - 不要输出 markdown 之外的说明文字超过两句，正文尽量都在网页里；\n"
+                + "  - 规模控制在 400 行以内，避免超长导致截断。\n";
         if (c.search && !openAiFormat) {
             base += "\n联网搜索已开启：遇到时效性问题时请使用 deepseek_web_search 工具；"
                     + "回答中标注来源，并在结尾列出参考链接。\n";
@@ -516,7 +522,11 @@ public class ChatEngine {
             } else if ("message_delta".equals(type)) {
                 JSONObject delta = e.optJSONObject("delta");
                 if (delta != null) {
-                    stopReason = delta.optString("stop_reason", "");
+                    // 流末帧给出 stop_reason（end_turn / max_tokens / stop_sequence / tool_use / refusal）。
+                    // 部分兼容服务会在没有 stop_reason 的 message_delta 里只带 usage，
+                    // 因此空值不覆盖已有的有效值，避免最后一步把 max_tokens 冲掉。
+                    String sr = str(delta, "stop_reason");
+                    if (!sr.isEmpty()) stopReason = sr;
                     String t = delta.optString("title", "");
                     if (!t.isEmpty()) title = t;
                 }
@@ -569,7 +579,7 @@ public class ChatEngine {
                     }
                     String finish = str(choice, "finish_reason");
                     if (!finish.isEmpty()) {
-                        stopReason = finish;
+                        stopReason = mapOpenAiFinishReason(finish);
                         changed = true;
                     }
                 }
@@ -594,6 +604,16 @@ public class ChatEngine {
             }
             if (changed) schedulePublishLocked();
         }
+    }
+
+    /**
+     * OpenAI 兼容流的 finish_reason 映射到 Anthropic 的 stop_reason 词汇：
+     * {@code length} 表示回答达到 max_tokens 上限被截断，映射为 {@code max_tokens}，
+     * 界面据此显示「继续生成」；其余取值（stop / tool_calls / content_filter …）原样保留。
+     */
+    private static String mapOpenAiFinishReason(String finish) {
+        if ("length".equals(finish)) return "max_tokens";
+        return finish;
     }
 
     /** optString 遇到 JSON null 会返回 "null"，这里统一当成空串。 */
@@ -798,6 +818,8 @@ public class ChatEngine {
         m.cacheReadTokens = cacheReadTokens;
         m.cacheCreateTokens = cacheCreateTokens;
         if (conversation != null) m.model = conversation.model;
+        // 流结束时 finishOnMain 也会调用本方法，stop_reason 在这里落到 Message 上，
+        // 界面据此判断是否需要显示「继续生成」（max_tokens 截断）。
         m.stopReason = stopReason;
     }
 

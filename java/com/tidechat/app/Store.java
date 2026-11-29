@@ -97,9 +97,28 @@ public class Store {
         Collections.sort(list, new Comparator<Conversation>() {
             @Override
             public int compare(Conversation a, Conversation b) {
+                if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
                 return Long.compare(b.updatedAt, a.updatedAt);
             }
         });
+    }
+
+    /** 置顶 / 取消置顶；置顶的会话在列表最前面。 */
+    public synchronized boolean setPinned(String id, boolean pinned) {
+        Conversation found = get(id);
+        if (found == null) return false;
+        if (found.pinned == pinned) return pinned;
+        found.pinned = pinned;
+        scheduleSave();
+        return pinned;
+    }
+
+    public synchronized int pinnedCount() {
+        int n = 0;
+        for (Conversation c : conversations) {
+            if (c.deletedAt == 0 && c.pinned) n++;
+        }
+        return n;
     }
 
     /** Moves a conversation into the recycle bin (kept for {@link #TRASH_KEEP_DAYS} days). */

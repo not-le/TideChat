@@ -15,7 +15,7 @@ public class IconView extends View {
         MENU, PLUS, PLUS_CIRCLE, MIC, SEND, STOP, COPY, REFRESH, SHARE, SETTINGS, SEARCH,
         BACK, CHEVRON_RIGHT, CHEVRON_DOWN, CLOSE, CHECK, ATOM, GLOBE, SUN, FONT, USER,
         TRASH, EDIT, DOWNLOAD, KEY, SPARKLE, THUMB_UP, THUMB_DOWN, MORE, BOOK, LINK,
-        CLOCK, INFO, SHIELD, SPEAKER, IMAGE, FILE, ARROW_UP_RIGHT, DOT, WAVE, WARNING
+        CLOCK, INFO, SHIELD, SPEAKER, IMAGE, FILE, ARROW_UP_RIGHT, DOT, WAVE, WARNING, PIN
     }
 
     private Glyph glyph = Glyph.DOT;
@@ -370,7 +370,12 @@ public class IconView extends View {
                 line(c, 12, 11, 12, 16.5f);
                 dot(c, 12, 7.6f, 1.15f);
                 break;
-            case SHIELD:
+            case PIN:
+            circle(c, 12, 9.4f, 6f);
+            dot(c, 12, 9.4f, 1.7f);
+            line(c, 12, 15.4f, 12, 21.2f);
+            break;
+        case SHIELD:
                 path.reset();
                 path.moveTo(12, 2.8f);
                 path.lineTo(20, 6);

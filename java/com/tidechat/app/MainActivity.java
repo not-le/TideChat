@@ -1603,6 +1603,12 @@ public class MainActivity extends BaseActivity implements ChatEngine.Listener {
                 if (horizontal && directionOk) {
                     draggingDrawer = true;
                     swipeCandidate = false;
+                    // 手势已经落在列表行上时才转成抽屉拖拽：先给子视图发一个 CANCEL，
+                    // 否则行的长按定时器还会在 500ms 后弹出「重命名/删除」菜单。
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
                     drawer.beginDrag();
                 }
             }

@@ -111,20 +111,12 @@ public final class UsageSheet {
         return dialog;
     }
 
-    /** 弹层卡片外壳：圆角背景 + 顶部拖动条。 */
+    /** 弹层卡片外壳：圆角背景（不再画顶部拖动条，和右上角关闭按钮只保留一个收起方式）。 */
     private static LinearLayout newCard(Context c, Palette p) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.bg(p.surface, 22, c));
-        card.setPadding(Ui.dp(c, 20), Ui.dp(c, 10), Ui.dp(c, 20), Ui.dp(c, 24));
-
-        // 顶部拖动条，和 Sheets.sheetBody 的底部弹层一致。
-        View handle = new View(c);
-        handle.setBackground(Ui.bg(p.text3, 2, c));
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = Ui.dp(c, 10);
-        card.addView(handle, handleLp);
+        card.setPadding(Ui.dp(c, 20), Ui.dp(c, 16), Ui.dp(c, 20), Ui.dp(c, 24));
         return card;
     }
 

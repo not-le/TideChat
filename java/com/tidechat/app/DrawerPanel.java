@@ -9,6 +9,7 @@ import android.text.TextWatcher;
 import android.text.style.StyleSpan;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -354,11 +355,33 @@ public class DrawerPanel extends FrameLayout {
                 row.addView(meta, hlp);
             }
 
+            final float[] rowDownX = new float[1];
+            final boolean[] rowMoved = new boolean[1];
+            row.setOnTouchListener((v, e) -> {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        rowDownX[0] = e.getX();
+                        rowMoved[0] = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        // 横向滑动不算长按/点击（避免右滑抽屉时弹出对话菜单）
+                        if (Math.abs(e.getX() - rowDownX[0]) > Ui.dp(c, 10)) {
+                            rowMoved[0] = true;
+                            v.cancelLongPress();
+                        }
+                        break;
+                    default:
+                        break;
+                }
+                return false;
+            });
             row.setOnClickListener(v -> {
+                if (dragging || rowMoved[0]) return; // 正在跟手拖拽抽屉，不要把滑动误判成点击
                 close();
                 if (listener != null) listener.onOpen(conv);
             });
             row.setOnLongClickListener(v -> {
+                if (dragging || rowMoved[0]) return true; // 拖拽/横向滑动时抑制长按菜单
                 if (listener != null) listener.onLongPress(conv);
                 return true;
             });
